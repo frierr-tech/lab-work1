@@ -1,11 +1,14 @@
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <locale>
 #include <string>
+#include <system_error>
 
 using namespace std;
 
@@ -42,7 +45,7 @@ bool CheckValidInput(double a, double b, double h) {
 
 #ifndef UNIT_TEST
 
-int main() {
+int main(int argc, char *argv[]) {
   int n;
   double a, b, h;
 
@@ -83,21 +86,42 @@ int main() {
 
   bool saveCsv = choice == "c" || choice == "C";
   ofstream outFile;
+  filesystem::path outputPath;
 
   if (choice == "y" || choice == "Y" || saveCsv) {
     string fileName;
 
     // зчитуємо весь шлях до файлу, включно з пробілами.
     cout << "Enter file name (existing file will be overwritten): ";
-    if (!getline(cin >> ws, fileName) || fileName.empty()) {
+    if (!getline(cin >> ws, fileName) ||
+        !filesystem::path(fileName).has_filename()) {
       cout << "Error: enter a file path.\n";
       return 1;
     }
 
-    outFile.open(fileName);
+    outputPath = fileName;
+    if (!outputPath.has_extension()) {
+      outputPath += saveCsv ? ".csv" : ".txt";
+    }
+    // Просте ім'я зберігаємо в папці програми незалежно від папки запуску.
+    if (!outputPath.has_parent_path() && argc > 0) {
+      outputPath = filesystem::path(argv[0]).parent_path() / outputPath;
+    }
 
-    if (!outFile.is_open()) {
-      cout << "Could not open file. Console output only.\n";
+    error_code fileError;
+    const auto absolutePath = filesystem::absolute(outputPath, fileError);
+    if (!fileError) {
+      outputPath = absolutePath;
+      errno = 0;
+      outFile.open(outputPath);
+      if (!outFile) {
+        fileError = errno ? error_code(errno, generic_category())
+                          : make_error_code(errc::io_error);
+      }
+    }
+    if (fileError) {
+      cout << "Could not open " << outputPath << " (" << fileError.message()
+           << "). Console output only.\n";
     } else if (saveCsv) {
       // CSV містить заголовок і числа з десятковою крапкою.
       outFile.imbue(locale::classic());
@@ -159,10 +183,10 @@ int main() {
   if (outFile.is_open()) {
     outFile.close();
     if (!outFile) {
-      cout << "Error: could not write all results.\n";
+      cout << "Error: could not write all results to " << outputPath << ".\n";
       return 1;
     }
-    cout << "Results saved to file.\n";
+    cout << "Results saved to " << outputPath << ".\n";
   }
 
   return 0;
